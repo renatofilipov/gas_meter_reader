@@ -74,7 +74,8 @@ DEFAULTS = {
 
 # --------------------------------------------------------------------------- config
 def load_config(path):
-    cfg = configparser.ConfigParser()
+    # interpolation=None: allow '%' in passwords
+    cfg = configparser.ConfigParser(interpolation=None)
     cfg.read_dict(DEFAULTS)
     if os.path.exists(path):
         cfg.read(path)
@@ -581,9 +582,13 @@ def main():
         return
     interval = float(cfg["run"]["interval_minutes"]) * 60
     while True:
-        start = time.time()
         run_once(cfg, use_mqtt=not args.no_mqtt)
-        time.sleep(max(5, interval - (time.time() - start)))
+        # wait until the next clock-aligned slot (e.g. :00, :15, :30, :45) so
+        # one reading lands right after each full hour
+        now = time.time()
+        offset = datetime.now().astimezone().utcoffset().total_seconds()
+        next_slot = (math.floor((now + offset) / interval) + 1) * interval - offset
+        time.sleep(max(5, next_slot - now + 2))
 
 
 if __name__ == "__main__":

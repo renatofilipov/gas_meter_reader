@@ -87,7 +87,34 @@ on a clear image. The first high-confidence reading saves the dial positions in
 The Energy dashboard keeps using **Gas meter (Claude, hourly)**, so nothing
 changes there.
 
-## 4. Keep it running
+## Running on Home Assistant OS (Raspberry Pi) - recommended
+
+Home Assistant OS has no `apt`/`sudo`, so the reader runs as a **local add-on**
+(folder `homeassistant_addon/gas_meter_reader`). Home Assistant builds it on the
+Pi, starts it on boot, restarts it if it stops, and shows its logs.
+
+1. Install the **Samba share** add-on (Settings > Add-ons > Add-on Store), set a
+   username/password in its Configuration tab and start it.
+2. On the Mac: Finder > Go > Connect to Server > `smb://homeassistant.local`,
+   open the **addons** share and copy the folder
+   `homeassistant_addon/gas_meter_reader` into it.
+3. Settings > Add-ons > Add-on Store > ⋮ > **Check for updates**. "Gas Meter
+   Reader" appears under **Local add-ons**. Open it and click **Install**
+   (it builds on the Pi; this takes a few minutes the first time).
+4. **Configuration** tab: enter the MQTT password (everything else is preset;
+   `core-mosquitto` is the Mosquitto add-on). Save.
+5. **Info** tab: turn on *Start on boot* and *Watchdog*, then **Start**.
+6. **Log** tab: a reading appears right away, then every 15 minutes.
+7. Optional: copy your `calibration.json` into the **share** share, folder
+   `gas_meter_reader`, so it uses the dial positions you already have.
+
+`debug.jpg` and `last_image.jpg` are in the **share** share, folder `gas_meter_reader`.
+
+**After changing `meter_reader.py`:** copy it into
+`homeassistant_addon/gas_meter_reader/` too, raise `version` in its
+`config.yaml`, and click **Update** (or **Rebuild**) in the add-on.
+
+## 4. Keep it running (Mac / Linux)
 
 **Mac (starts automatically, also after a restart):**
 ```bash
