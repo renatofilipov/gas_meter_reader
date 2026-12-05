@@ -1,0 +1,75 @@
+alias: Gas meter - local reader to Energy dashboard
+description: >-
+  Receives readings from the local meter_reader program over MQTT, checks them,
+  and spreads the consumption evenly over the hours since the previous accepted
+  reading in the Energy statistics (same helpers and statistic as before).
+triggers:
+  - trigger: mqtt
+    topic: gasmeter_local/reading
+actions:
+  - variables:
+      payload: "{{ trigger.payload_json }}"
+      new_value: "{{ trigger.payload_json.reading | float(0) | round(1) }}"
+      old_value: "{{ states('input_number.gas_meter_claude') | float(0) }}"
+      now_hour: "{{ now().replace(minute=0, second=0, microsecond=0).isoformat() }}"
+      prev_hour: >-
+        {{ (states('input_datetime.gas_meter_claude_time') | as_datetime | as_local)
+           .replace(minute=0, second=0, microsecond=0).isoformat() }}
+      hours: >-
+        {{ ((as_datetime(now_hour) - as_datetime(prev_hour)).total_seconds() / 3600)
+           | round(0) | int }}
+
+  # Always show the latest result (for troubleshooting)
+  - action: input_text.set_value
+    target:
+      entity_id: input_text.gas_meter_claude_dials
+    data:
+      value: >-
+        {% set d = payload.dials | default([]) %}
+        {{ (new_value | string ~ ' ' ~ payload.confidence ~ ' = '
+            ~ (d | map(attribute='position') | join(' | '))
+            ~ (' ERR ' ~ payload.error if payload.error is defined else ''))[:100] }}
+
+  # Only a trustworthy reading, at most once per hour, that never goes down and
+  # rises by no more than 1.5 CCF per hour since the last accepted one
+  - condition: template
+    value_template: >
+      {{ payload.image_readable == true
+         and payload.confidence != 'low'
+         and hours >= 1
+         and old_value <= new_value <= old_value + 1.5 * hours }}
+
+  # Spread the consumption evenly over the hours since the previous reading.
+  # 'sum' is the meter reading at the end of each hour in ft3 (CCF x 100).
+  - action: recorder.import_statistics
+    data:
+      statistic_id: sensor.gas_meter_claude_hourly
+      source: recorder
+      name: Gas meter (Claude, hourly)
+      unit_of_measurement: ft³
+      has_mean: false
+      has_sum: true
+      stats: >-
+        {% set ns = namespace(rows=[]) %}
+        {% for k in range(1, hours + 1) %}
+          {% set v = ((old_value + (new_value - old_value) * k / hours) * 100) | round(1) %}
+          {% set ns.rows = ns.rows + [{
+               'start': (as_datetime(prev_hour) + timedelta(hours=k - 1)).isoformat(),
+               'state': v,
+               'sum': v }] %}
+        {% endfor %}
+        {{ ns.rows }}
+
+  # Remember this reading and its hour for next time
+  - action: input_number.set_value
+    target:
+      entity_id: input_number.gas_meter_claude
+    data:
+      value: "{{ new_value }}"
+  - action: input_datetime.set_datetime
+    target:
+      entity_id: input_datetime.gas_meter_claude_time
+    data:
+      datetime: "{{ as_datetime(now_hour).strftime('%Y-%m-%d %H:%M:%S') }}"
+mode: queued
+max: 3

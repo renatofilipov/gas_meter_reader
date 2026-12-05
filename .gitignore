@@ -1,0 +1,11 @@
+# Local settings with your MQTT password - never commit
+meter_reader.ini
+
+# Files created while running
+debug.jpg
+state.json
+calibration.json
+reader.log
+__pycache__/
+*.pyc
+.DS_Store

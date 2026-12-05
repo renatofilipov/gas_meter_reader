@@ -1,0 +1,120 @@
+# Offline gas meter reader
+
+Reads the 4 dials of your AC-250 gas meter from the ESP32-CAM image **on your own
+computer**: no AI service, no internet, no cost. One reading takes well under a
+second. It follows the same rules as the Claude prompt:
+
+- dials 1 and 3 turn counterclockwise, dials 2 and 4 clockwise
+- the narrow end of each pointer is the tip (it measures where the dark pointer
+  reaches furthest from the centre, after removing the thin printed digits)
+- each dial is cross-checked against the dial to its right, so a pointer that
+  *looks* like it's on a number is resolved correctly
+- if a tip and counterweight get mixed up, the cross-check spots it and corrects it
+- the last dial gives the decimal (e.g. 1525.2)
+- every reading gets a confidence (high / medium / low)
+
+Results go to Home Assistant over MQTT. The included automation checks them and
+spreads the usage hour by hour on the Energy dashboard, exactly like the Claude
+version, using the same helpers and the same statistic, so your history continues.
+
+## Files
+
+| File | What it is |
+|---|---|
+| `meter_reader.py` | the program |
+| `meter_reader.example.ini` | settings template: copy it to `meter_reader.ini` |
+| `meter_reader.ini` | your settings with the MQTT password (not in git) |
+| `requirements.txt` | Python packages it needs |
+| `home_assistant_automation.yaml` | the new Home Assistant automation |
+| `com.gasmeter.reader.plist` | keeps it running on a Mac (optional) |
+
+Created automatically while running: `debug.jpg` (the last image with the dials
+and pointer lines drawn on it), `state.json` (the last result) and
+`calibration.json` (where the dials are).
+
+## 1. Install (Mac)
+
+1. The files live in `/Users/renato/Servidor/RaspberryPI/gas_meter_reader`.
+2. In Terminal:
+   ```bash
+   cd /Users/renato/Servidor/RaspberryPI/gas_meter_reader
+   pip3 install --user -r requirements.txt
+   ```
+3. Create your settings file (it is excluded from git so your password stays private):
+   ```bash
+   cp meter_reader.example.ini meter_reader.ini
+   ```
+   Then edit `meter_reader.ini`:
+   - `password`: your MQTT password (the one that worked in your Python test)
+   - `image_url` is already set to `http://192.168.68.121/img_tmp/raw.jpg`
+
+## 2. First test
+
+```bash
+cd /Users/renato/Servidor/RaspberryPI/gas_meter_reader
+python3 meter_reader.py --once --no-mqtt
+```
+
+This reads `raw.jpg` from the camera but doesn't send anything to Home Assistant.
+It prints the result, for example:
+
+```
+"reading": 1525.2, "confidence": "high", ...
+```
+
+Open `debug.jpg`. You should see:
+
+- the 4 dials **upright** with blue circles exactly on the dial rings
+- a yellow line along each pointer's **narrow tip**
+- each dial's position above it, and the reading in the top-left corner
+
+If the image is upside down, change `rotate_degrees` in the ini file (180 ↔ 0).
+If the circles are on the wrong things, run `python3 meter_reader.py --calibrate`
+on a clear image. The first high-confidence reading saves the dial positions in
+`calibration.json`, and later runs only fine-tune them.
+
+## 3. Home Assistant
+
+1. **Disable the Claude automation** ("Gas meter - read with Claude"). It writes
+   to the same helpers, so the two shouldn't run together.
+2. Create a new automation, open **⋮ → Edit in YAML**, paste
+   `home_assistant_automation.yaml`, and save.
+3. Make sure `input_number.gas_meter_claude` and `input_datetime.gas_meter_claude_time`
+   hold your last correct reading and its time. They already do if the Claude
+   version was working.
+
+The Energy dashboard keeps using **Gas meter (Claude, hourly)**, so nothing
+changes there.
+
+## 4. Keep it running
+
+**Mac (starts automatically, also after a restart):**
+```bash
+cp /Users/renato/Servidor/RaspberryPI/gas_meter_reader/com.gasmeter.reader.plist ~/Library/LaunchAgents/
+launchctl load ~/Library/LaunchAgents/com.gasmeter.reader.plist
+```
+It takes a reading every `interval_minutes` (15 by default) and logs to `reader.log`.
+To stop it: `launchctl unload ~/Library/LaunchAgents/com.gasmeter.reader.plist`.
+The Mac has to be on and awake. A computer that's always on (Raspberry Pi, NAS,
+mini PC) is better.
+
+**Linux / Raspberry Pi:** install the packages the same way, then add to `crontab -e`:
+```
+*/15 * * * * cd /home/pi/meter_reader && /usr/bin/python3 meter_reader.py --once >> reader.log 2>&1
+```
+
+Home Assistant uses at most one reading per hour. The extra readings simply
+give it more chances when one comes back low-confidence.
+
+## Troubleshooting
+
+| You see | Do this |
+|---|---|
+| `could not find the 4 dials` | Check `debug.jpg`. Wrong rotation? Image dark? Then `--calibrate` on a clear image. |
+| `pointer not found on dial(s) X` | Glare or a very dark image. Improve the lighting, or try `dark_fraction = 0.6`. |
+| One dial is always off by the same small amount | Set `angle_offsets` for that dial (degrees, + = clockwise). 36° = one digit. |
+| `confidence: low` now and then | Normal: Home Assistant skips it and uses the next reading. |
+| Home Assistant gets nothing | Check `reader.log` for `MQTT publish failed`, and the MQTT host and password. |
+
+Read a saved image instead of the camera: `python3 meter_reader.py --file photo.jpg`
+(add `--no-mqtt` to test without sending the result to Home Assistant).
