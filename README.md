@@ -5,8 +5,8 @@ computer**: no AI service, no internet, no cost. One reading takes well under a
 second. It follows the same rules as the Claude prompt:
 
 - dials 1 and 3 turn counterclockwise, dials 2 and 4 clockwise
-- the narrow end of each pointer is the tip (it measures where the dark pointer
-  reaches furthest from the centre, after removing the thin printed digits)
+- the narrow end of each pointer is the tip: it separates each pointer's thin
+  tail from its wide body by shape, and measures the tail's direction
 - each dial is cross-checked against the dial to its right, so a pointer that
   *looks* like it's on a number is resolved correctly
 - if a tip and counterweight get mixed up, the cross-check spots it and corrects it

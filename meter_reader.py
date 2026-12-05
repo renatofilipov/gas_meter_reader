@@ -218,10 +218,14 @@ def _angdiff(a, b):
 def pointer_angle_once(gray, cx, cy, r, kernel, dark_fraction):
     """Angle of the pointer TIP in degrees, 0 = 12 o'clock, increasing clockwise.
 
-    The pointer is a dark wedge: a short wide counterweight and a long narrow
-    tip. We isolate the dark blob connected to the dial centre (after removing
-    thin printed digits with a morphological opening) and take the direction of
-    the pixels farthest from the centre.
+    The pointer is a dark shape with a WIDE body/counterweight and a long THIN
+    tail whose end is the tip. Steps:
+      1. dark pixels inside the dial, thin printed digits removed (opening)
+      2. the dark blob that touches the dial centre = the pointer
+      3. erase thin parts with a large opening -> only the wide body remains
+      4. pointer minus body = thin parts; the longest one reaching outwards
+         is the tail, and its outer half gives the tip direction
+    Falls back to "farthest dark pixel" if no tail is found.
     """
     h, w = gray.shape
     x0, x1 = int(max(cx - r, 0)), int(min(cx + r + 1, w))
@@ -243,14 +247,39 @@ def pointer_angle_once(gray, cx, cy, r, kernel, dark_fraction):
     for i in range(1, n):
         if stats[i, cv2.CC_STAT_AREA] < 30:
             continue
-        sel = lab == i
-        d = rr[sel].min()
+        d = rr[lab == i].min()
         if d < best_d:
             best, best_d = i, d
-    if best is None or best_d > 0.25 * r:
+    if best is None or best_d > 0.35 * r:
         return None, None
-
     sel = lab == best
+
+    # --- isolate the thin tail ---
+    blob = sel.astype(np.uint8) * 255
+    bk = max(5, int(round(0.30 * r)) | 1)
+    body = cv2.morphologyEx(blob, cv2.MORPH_OPEN,
+                            cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (bk, bk)))
+    body = cv2.dilate(body, np.ones((5, 5), np.uint8))
+    thin = (sel & (body == 0)).astype(np.uint8) * 255
+    n2, lab2, stats2, _ = cv2.connectedComponentsWithStats(thin)
+    tail, tail_span = None, 0.0
+    for j in range(1, n2):
+        if stats2[j, cv2.CC_STAT_AREA] < 12:
+            continue
+        s = lab2 == j
+        pr = rr[s]
+        if pr.max() < 0.55 * r:          # must reach out towards the numbers
+            continue
+        span = pr.max() - pr.min()
+        if span > tail_span:
+            tail, tail_span = s, span
+    if tail is not None:
+        pr = rr[tail]
+        outer = tail & (rr > pr.min() + 0.5 * (pr.max() - pr.min()))
+        a = (math.degrees(math.atan2(dx[outer].mean(), -dy[outer].mean())) + 360) % 360
+        return a, (sel, (y0, x0))
+
+    # --- fallback: direction of the farthest dark pixels ---
     pr = rr[sel]
     ang = (np.degrees(np.arctan2(dx[sel], -dy[sel])) + 360) % 360
     far = pr >= np.percentile(pr, 97)
@@ -265,7 +294,7 @@ def pointer_angle_once(gray, cx, cy, r, kernel, dark_fraction):
 def pointer_angle(gray, cx, cy, r, dark_fraction):
     """Measure with several kernel sizes and take the consensus (robust)."""
     results = []
-    for f in (0.08, 0.10, 0.12, 0.14):
+    for f in (0.06, 0.08, 0.10, 0.12, 0.14):
         k = max(3, int(round(f * r)) | 1)
         a, blob = pointer_angle_once(gray, cx, cy, r, k, dark_fraction)
         if a is not None:
