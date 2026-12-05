@@ -2,10 +2,10 @@
 meter_reader.ini
 
 # Files created while running
-debug.jpg
-state.json
-calibration.json
-reader.log
+# debug.jpg
+# state.json
+# calibration.json
+# reader.log
 __pycache__/
 *.pyc
 .DS_Store

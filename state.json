@@ -1,0 +1,71 @@
+{
+  "timestamp": "2026-12-05T17:52:22-05:00",
+  "image_readable": true,
+  "reading": 1556.0,
+  "confidence": "high",
+  "dials": [
+    {
+      "dial": 1,
+      "direction": "ccw",
+      "angle": 298.8,
+      "position": 1.7,
+      "digit": 1,
+      "cross_check_error": 0.14,
+      "angle_spread": 0.8,
+      "tip_corrected": false
+    },
+    {
+      "dial": 2,
+      "direction": "cw",
+      "angle": 204.2,
+      "position": 5.67,
+      "digit": 5,
+      "cross_check_error": 0.11,
+      "angle_spread": 0.6,
+      "tip_corrected": false
+    },
+    {
+      "dial": 3,
+      "direction": "ccw",
+      "angle": 153.2,
+      "position": 5.75,
+      "digit": 5,
+      "cross_check_error": 0.15,
+      "angle_spread": 0.1,
+      "tip_corrected": false
+    },
+    {
+      "dial": 4,
+      "direction": "cw",
+      "angle": 215.8,
+      "position": 6.0,
+      "digit": 6,
+      "cross_check_error": 0.0,
+      "angle_spread": 0.0,
+      "tip_corrected": false
+    }
+  ],
+  "dial_positions": [
+    {
+      "x": 108,
+      "y": 274,
+      "r": 67
+    },
+    {
+      "x": 245,
+      "y": 268,
+      "r": 67
+    },
+    {
+      "x": 385,
+      "y": 263,
+      "r": 67
+    },
+    {
+      "x": 526,
+      "y": 261,
+      "r": 67
+    }
+  ],
+  "dial_source": "calibration"
+}
