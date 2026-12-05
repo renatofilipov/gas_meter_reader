@@ -104,7 +104,7 @@ Pi, starts it on boot, restarts it if it stops, and shows its logs.
 4. **Configuration** tab: enter the MQTT password (everything else is preset;
    `core-mosquitto` is the Mosquitto add-on). Save.
 5. **Info** tab: turn on *Start on boot* and *Watchdog*, then **Start**.
-6. **Log** tab: a reading appears right away, then every 15 minutes.
+6. **Log** tab: a reading appears right away, then every full hour.
 7. Optional: copy your `calibration.json` into the **share** share, folder
    `gas_meter_reader`, so it uses the dial positions you already have.
 
@@ -121,18 +121,19 @@ Pi, starts it on boot, restarts it if it stops, and shows its logs.
 cp /Users/renato/Servidor/RaspberryPI/gas_meter_reader/com.gasmeter.reader.plist ~/Library/LaunchAgents/
 launchctl load ~/Library/LaunchAgents/com.gasmeter.reader.plist
 ```
-It takes a reading every `interval_minutes` (15 by default) and logs to `reader.log`.
+It takes a reading every full hour (`interval_minutes = 60`) and logs to `reader.log`.
 To stop it: `launchctl unload ~/Library/LaunchAgents/com.gasmeter.reader.plist`.
 The Mac has to be on and awake. A computer that's always on (Raspberry Pi, NAS,
 mini PC) is better.
 
 **Linux / Raspberry Pi:** install the packages the same way, then add to `crontab -e`:
 ```
-*/15 * * * * cd /home/pi/meter_reader && /usr/bin/python3 meter_reader.py --once >> reader.log 2>&1
+0 * * * * cd /home/pi/meter_reader && /usr/bin/python3 meter_reader.py --once >> reader.log 2>&1
 ```
 
-Home Assistant uses at most one reading per hour. The extra readings simply
-give it more chances when one comes back low-confidence.
+Home Assistant's Energy statistics are hourly, so one reading per hour is
+enough. In continuous mode a low-confidence reading is retried after 5 minutes
+(up to 2 times) within the same hour.
 
 ## Troubleshooting
 
@@ -141,7 +142,7 @@ give it more chances when one comes back low-confidence.
 | `could not find the 4 dials` | Check `debug.jpg`. Wrong rotation? Image dark? Then `--calibrate` on a clear image. |
 | `pointer not found on dial(s) X` | Glare or a very dark image. Improve the lighting, or try `dark_fraction = 0.6`. |
 | One dial is always off by the same small amount | Set `angle_offsets` for that dial (degrees, + = clockwise). 36° = one digit. |
-| `confidence: low` now and then | Normal: Home Assistant skips it and uses the next reading. A reading is low when a dial disagrees with its neighbour, or when the program's measurements of one pointer differ by more than 3° (`angle_spread`), e.g. because of glare. |
+| `confidence: low` now and then | Normal: the reader retries after 5 minutes; if all tries fail, Home Assistant skips that hour and spreads the usage over the next one. A reading is low when a dial disagrees with its neighbour, or when the program's measurements of one pointer differ by more than 3° (`angle_spread`), e.g. because of glare. |
 | A dial looks a little different from what you see on the meter | The photo is a snapshot: dial 4 keeps turning (one step = 100 cu ft), so compare with `last_image.jpg` rather than the meter itself. |
 | Home Assistant gets nothing | Check `reader.log` for `MQTT publish failed`, and the MQTT host and password. |
 

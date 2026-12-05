@@ -1,9 +1,9 @@
 name: Gas Meter Reader
-version: "1.0.0"
+version: "1.1.0"
 slug: gas_meter_reader
 description: >-
-  Reads the 4 gas meter dials offline from the ESP32-CAM image every few
-  minutes and publishes the reading to MQTT.
+  Reads the 4 gas meter dials offline from the ESP32-CAM image every hour
+  and publishes the reading to MQTT.
 url: https://github.com/renatofilipov/gas_meter_reader
 arch:
   - aarch64
@@ -16,7 +16,7 @@ map:
 options:
   image_url: "http://192.168.68.121/img_tmp/raw.jpg"
   rotate_degrees: 180
-  interval_minutes: 15
+  interval_minutes: 60
   mqtt_host: core-mosquitto
   mqtt_port: 1883
   mqtt_username: mqtt-gas

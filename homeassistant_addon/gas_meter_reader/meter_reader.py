@@ -9,7 +9,7 @@ the dial to the right, one decimal from the last dial) and publishes the result
 to Home Assistant over MQTT.
 
 Usage:
-    python3 meter_reader.py                 # run forever, every `interval_minutes`
+    python3 meter_reader.py                 # run forever: every full hour (interval_minutes)
     python3 meter_reader.py --once          # one reading, then exit (for cron)
     python3 meter_reader.py --file x.jpg    # read a local image file instead of the camera
     python3 meter_reader.py --file x.jpg --no-mqtt   # same, without sending to Home Assistant
@@ -65,7 +65,11 @@ DEFAULTS = {
         "client_id": "gasmeter_local_reader",
     },
     "run": {
-        "interval_minutes": "15",
+        "interval_minutes": "60",
+        # if a reading is low-confidence/unreadable, try again after this many
+        # minutes, up to `retries` times, before the next regular reading
+        "retry_minutes": "5",
+        "retries": "2",
         "debug_image": "debug.jpg",
         "state_file": "state.json",
     },
@@ -581,10 +585,20 @@ def main():
                  recalibrate=args.calibrate)
         return
     interval = float(cfg["run"]["interval_minutes"]) * 60
+    retry_wait = float(cfg["run"]["retry_minutes"]) * 60
+    retries = int(cfg["run"]["retries"])
     while True:
-        run_once(cfg, use_mqtt=not args.no_mqtt)
-        # wait until the next clock-aligned slot (e.g. :00, :15, :30, :45) so
-        # one reading lands right after each full hour
+        result = run_once(cfg, use_mqtt=not args.no_mqtt)
+        # a failed reading is retried a few minutes later (same hour), so one
+        # bad photo doesn't leave a gap
+        for _ in range(retries):
+            if result.get("image_readable") and result.get("confidence") != "low":
+                break
+            time.sleep(retry_wait)
+            result = run_once(cfg, use_mqtt=not args.no_mqtt)
+        # wait until the next clock-aligned slot (with 60 minutes: every full
+        # hour, e.g. 10:00, 11:00) so readings line up with Home Assistant's
+        # hourly statistics
         now = time.time()
         offset = datetime.now().astimezone().utcoffset().total_seconds()
         next_slot = (math.floor((now + offset) / interval) + 1) * interval - offset

@@ -1,8 +1,8 @@
 # Gas Meter Reader add-on
 
 Reads the 4 dials of the AC-250 gas meter from the ESP32-CAM image (AI-on-the-edge
-`raw.jpg`) **offline**, every few minutes (aligned to the clock: :00, :15, :30, :45),
-and publishes the result to MQTT topic `gasmeter_local/reading`.
+`raw.jpg`) **offline** every full hour (10:00, 11:00, ...), matching Home Assistant's
+hourly Energy statistics, and publishes the result to MQTT topic `gasmeter_local/reading`.
 
 ## Configuration
 
@@ -10,7 +10,7 @@ and publishes the result to MQTT topic `gasmeter_local/reading`.
 |---|---|---|
 | `image_url` | `http://192.168.68.121/img_tmp/raw.jpg` | camera image |
 | `rotate_degrees` | `180` | raw.jpg is upside down |
-| `interval_minutes` | `15` | how often to read |
+| `interval_minutes` | `60` | how often to read (60 = every full hour). A low-confidence reading is retried after 5 minutes, up to 2 times |
 | `mqtt_host` | `core-mosquitto` | the Mosquitto add-on (works from inside Home Assistant) |
 | `mqtt_port` | `1883` | |
 | `mqtt_username` / `mqtt_password` | `mqtt-gas` / empty | **fill in the password** |
