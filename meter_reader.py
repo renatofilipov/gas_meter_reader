@@ -342,9 +342,12 @@ def combine_best(positions, decimals):
 def confidence_from(residuals, spreads):
     worst_res = max(residuals[:3])
     worst_spread = max(spreads)
-    if worst_res <= 0.30 and worst_spread <= 6:
+    # angle_spread = how much the 4 measurements of one pointer disagree (degrees).
+    # On real photos a good reading agrees within ~1 degree; above 3 the pointer
+    # was not seen cleanly (glare, blur), so the reading is not trusted.
+    if worst_res <= 0.30 and worst_spread <= 2:
         return "high"
-    if worst_res <= 0.45 and worst_spread <= 12:
+    if worst_res <= 0.45 and worst_spread <= 3:
         return "medium"
     return "low"
 
@@ -421,6 +424,8 @@ def locate_dials(cfg, gray, recalibrate=False):
 
 def read_meter(cfg, image_path=None, recalibrate=False):
     img = fetch_image(cfg, image_path)
+    if not image_path:   # keep a copy of the original camera image for troubleshooting
+        cv2.imwrite(os.path.join(HERE, cfg["run"].get("last_image", "last_image.jpg")), img)
     img = rotate(img, float(cfg["camera"]["rotate_degrees"]))
     img = remove_overlay(img)
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)

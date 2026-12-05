@@ -29,8 +29,9 @@ version, using the same helpers and the same statistic, so your history continue
 | `com.gasmeter.reader.plist` | keeps it running on a Mac (optional) |
 
 Created automatically while running: `debug.jpg` (the last image with the dials
-and pointer lines drawn on it), `state.json` (the last result) and
-`calibration.json` (where the dials are).
+and pointer lines drawn on it), `last_image.jpg` (the original camera image of
+the last run, handy for testing with `--file`), `state.json` (the last result)
+and `calibration.json` (where the dials are).
 
 ## 1. Install (Mac)
 
@@ -113,7 +114,8 @@ give it more chances when one comes back low-confidence.
 | `could not find the 4 dials` | Check `debug.jpg`. Wrong rotation? Image dark? Then `--calibrate` on a clear image. |
 | `pointer not found on dial(s) X` | Glare or a very dark image. Improve the lighting, or try `dark_fraction = 0.6`. |
 | One dial is always off by the same small amount | Set `angle_offsets` for that dial (degrees, + = clockwise). 36° = one digit. |
-| `confidence: low` now and then | Normal: Home Assistant skips it and uses the next reading. |
+| `confidence: low` now and then | Normal: Home Assistant skips it and uses the next reading. A reading is low when a dial disagrees with its neighbour, or when the program's measurements of one pointer differ by more than 3° (`angle_spread`), e.g. because of glare. |
+| A dial looks a little different from what you see on the meter | The photo is a snapshot: dial 4 keeps turning (one step = 100 cu ft), so compare with `last_image.jpg` rather than the meter itself. |
 | Home Assistant gets nothing | Check `reader.log` for `MQTT publish failed`, and the MQTT host and password. |
 
 Read a saved image instead of the camera: `python3 meter_reader.py --file photo.jpg`
