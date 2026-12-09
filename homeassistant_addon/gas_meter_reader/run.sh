@@ -34,6 +34,13 @@ debug_image = ${OUT}/debug.jpg
 last_image = ${OUT}/last_image.jpg
 state_file = ${OUT}/state.json
 calibration_file = ${OUT}/calibration.json
+history_file = ${OUT}/history.json
+
+[plausibility]
+enabled = true
+max_rate_per_hour = $(bashio::config 'max_gas_per_hour')
+tolerance = 0.3
+reanchor_after = 3
 INI
 
 bashio::log.info "Reading $(bashio::config 'image_url') every $(bashio::config 'interval_minutes') minutes"

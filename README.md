@@ -143,6 +143,7 @@ enough. In continuous mode a low-confidence reading is retried after 5 minutes
 | `pointer not found on dial(s) X` | Glare or a very dark image. Improve the lighting, or try `dark_fraction = 0.6`. |
 | One dial is always off by the same small amount | Set `angle_offsets` for that dial (degrees, + = clockwise). 36° = one digit. |
 | `confidence: low` now and then | Normal: the reader retries after 5 minutes; if all tries fail, Home Assistant skips that hour and spreads the usage over the next one. A reading is low when a dial disagrees with its neighbour, or when the program's measurements of one pointer differ by more than 3° (`angle_spread`), e.g. because of glare. |
+| `implausible: ... vs last trusted reading ...` | The reading went down or jumped up more than any home can use (usually a pointer's counterweight taken for its tip). The reading is marked low and skipped. If the meter was really changed, delete `history.json`; otherwise the program trusts new readings by itself after 3 consistent ones. |
 | A dial looks a little different from what you see on the meter | The photo is a snapshot: dial 4 keeps turning (one step = 100 cu ft), so compare with `last_image.jpg` rather than the meter itself. |
 | Home Assistant gets nothing | Check `reader.log` for `MQTT publish failed`, and the MQTT host and password. |
 

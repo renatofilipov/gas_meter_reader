@@ -72,6 +72,21 @@ DEFAULTS = {
         "retries": "2",
         "debug_image": "debug.jpg",
         "state_file": "state.json",
+        # last trusted reading, used to reject impossible jumps
+        "history_file": "history.json",
+    },
+    "plausibility": {
+        "enabled": "true",
+        # most gas a home can use per hour, in the meter's units (CCF);
+        # a furnace + water heater + stove at full power is about 1-1.5 CCF/h
+        "max_rate_per_hour": "1.5",
+        # how far a reading may come out below the last trusted one
+        # (small measuring noise) before it is called implausible
+        "tolerance": "0.3",
+        # after this many readings in a row that agree with each other but
+        # not with the remembered value (spread over at least 90 minutes),
+        # trust the new readings instead
+        "reanchor_after": "3",
     },
 }
 
@@ -356,21 +371,102 @@ def combine(positions, decimals):
 FLIP_PENALTY = 0.35
 
 
-def combine_best(positions, decimals):
-    """Like combine(), but also considers that a pointer's tip and counterweight
-    may have been confused (position + 5). Tries every combination and keeps the
-    one where the dials agree best with each other; flips cost a penalty so they
-    only happen when they clearly fit better."""
-    best = None
+def combine_candidates(positions, decimals):
+    """Every way of reading the 4 pointers, best first.
+
+    A pointer's tip and counterweight can be confused (position + 5), so all 16
+    tip/counterweight combinations are tried. The cost is how badly the dials
+    disagree with each other, plus a penalty for each flip, so flips only win
+    when they clearly fit better."""
+    out = []
     for mask in range(16):
         flips = [(mask >> i) & 1 for i in range(4)]
         p = [(positions[i] + 5 * flips[i]) % 10 for i in range(4)]
         reading, digits, residuals = combine(p, decimals)
         cost = sum(residuals[:3]) + FLIP_PENALTY * sum(flips)
-        if best is None or cost < best[0]:
-            best = (cost, reading, digits, residuals, flips, p)
-    _, reading, digits, residuals, flips, p = best
-    return reading, digits, residuals, flips, p
+        out.append({"cost": cost, "reading": reading, "digits": digits,
+                    "residuals": residuals, "flips": flips, "positions": p})
+    out.sort(key=lambda c: c["cost"])
+    return out
+
+
+def combine_best(positions, decimals):
+    c = combine_candidates(positions, decimals)[0]
+    return c["reading"], c["digits"], c["residuals"], c["flips"], c["positions"]
+
+
+# ------------------------------------------------------------- plausibility
+# a different way of reading the pointers is only taken if it fits the dials
+# almost as well as the best one
+MAX_EXTRA_COST = 0.6
+
+
+def history_path(cfg):
+    return os.path.join(HERE, cfg["run"].get("history_file", "history.json"))
+
+
+def load_history(cfg):
+    try:
+        with open(history_path(cfg)) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def save_history(cfg, hist):
+    with open(history_path(cfg), "w") as f:
+        json.dump(hist, f, indent=2)
+
+
+def _window(last, hours, rate, tol):
+    return last - tol, last + rate * max(hours, 0.0) + tol
+
+
+def check_plausible(cfg, candidates, now, hist):
+    """Pick the reading that fits both the dials and the last trusted reading.
+
+    Returns (candidate, status, hist). status is one of:
+      "first"     - nothing remembered yet, best reading taken as is
+      "ok"        - best reading is plausible
+      "corrected" - best reading was impossible, another pointer reading fits
+      "reanchored"- several readings in a row agree with each other but not
+                    with the remembered value: the remembered value was wrong
+      "implausible" - nothing fits; reading must not be trusted
+    hist is the updated history (the caller saves it only if the reading is
+    used)."""
+    pl = cfg["plausibility"] if cfg.has_section("plausibility") else {}
+    rate = float(pl.get("max_rate_per_hour", 1.5))
+    tol = float(pl.get("tolerance", 0.3))
+    need = int(pl.get("reanchor_after", 3))
+    best = candidates[0]
+    hist = dict(hist or {})
+    last = hist.get("trusted")
+    if not last:
+        return best, "first", hist
+    hours = (now - last["time"]) / 3600.0
+    lo, hi = _window(last["reading"], hours, rate, tol)
+    for c in candidates:
+        if c["cost"] > best["cost"] + MAX_EXTRA_COST:
+            break
+        if lo <= c["reading"] <= hi:
+            hist["pending"] = []
+            return c, ("ok" if c is best else "corrected"), hist
+    # nothing fits the remembered value. Are recent rejected readings
+    # consistent with each other? Then the remembered value was the mistake.
+    pending = [p for p in hist.get("pending", []) if now - p["time"] < 6 * 3600]
+    pending.append({"reading": best["reading"], "time": now})
+    pending = pending[-need:]
+    hist["pending"] = pending
+    if len(pending) >= need and pending[-1]["time"] - pending[0]["time"] >= 90 * 60:
+        consistent = all(
+            _window(a["reading"], (b["time"] - a["time"]) / 3600.0, rate, tol)[0]
+            <= b["reading"] <=
+            _window(a["reading"], (b["time"] - a["time"]) / 3600.0, rate, tol)[1]
+            for a, b in zip(pending, pending[1:]))
+        if consistent:
+            hist["pending"] = []
+            return best, "reanchored", hist
+    return best, "implausible", hist
 
 
 def confidence_from(residuals, spreads):
@@ -456,7 +552,9 @@ def locate_dials(cfg, gray, recalibrate=False):
     return found, "auto"
 
 
-def read_meter(cfg, image_path=None, recalibrate=False):
+def read_meter(cfg, image_path=None, recalibrate=False, use_history=None):
+    if use_history is None:
+        use_history = not image_path   # test files never change the history
     img = fetch_image(cfg, image_path)
     if not image_path:   # keep a copy of the original camera image for troubleshooting
         cv2.imwrite(os.path.join(HERE, cfg["run"].get("last_image", "last_image.jpg")), img)
@@ -500,11 +598,35 @@ def read_meter(cfg, image_path=None, recalibrate=False):
         draw_debug(img, dials, angles, [p or 0 for p in positions], blobs, None, "low", debug_path)
         return result
 
-    reading, digits, residuals, flips, positions = combine_best(positions, decimals)
+    candidates = combine_candidates(positions, decimals)
+    plaus, hist = None, None
+    use_history = use_history and cfg["plausibility"].getboolean("enabled")
+    if use_history:
+        hist_before = load_history(cfg)
+        now = time.time()
+        chosen, plaus, hist = check_plausible(cfg, candidates, now, hist_before)
+        if plaus != "implausible" and confidence_from(chosen["residuals"], spreads) != "low":
+            prev = (hist_before.get("trusted") or {}).get("reading")
+            if plaus in ("reanchored", "first") or prev is None:
+                value = chosen["reading"]
+            else:
+                value = max(prev, chosen["reading"])   # never move the trusted value down
+            hist["trusted"] = {"reading": value, "time": now,
+                               "at": datetime.now().astimezone().isoformat(timespec="seconds")}
+        save_history(cfg, hist)
+    else:
+        chosen = candidates[0]
+    reading, digits, residuals = chosen["reading"], chosen["digits"], chosen["residuals"]
+    flips, positions = chosen["flips"], chosen["positions"]
     angles = [(a + 180 * f) % 360 for a, f in zip(angles, flips)]
     conf = confidence_from(residuals, spreads)
-    if any(flips) and conf == "high":
+    if (any(flips) or plaus in ("corrected", "reanchored")) and conf == "high":
         conf = "medium"   # a correction was needed: trust it a little less
+    if plaus == "implausible":
+        conf = "low"
+        last = hist_before["trusted"]
+        result["error"] = (f"implausible: {reading} vs last trusted reading "
+                           f"{last['reading']} at {last.get('at', '?')}")
     result.update({
         "image_readable": True,
         "reading": reading,
@@ -516,6 +638,7 @@ def read_meter(cfg, image_path=None, recalibrate=False):
              "tip_corrected": bool(flips[i])}
             for i in range(4)
         ],
+        "plausibility": plaus or "off",
         "dial_positions": [{"x": round(x), "y": round(y), "r": round(r)} for x, y, r in dials],
         "dial_source": dial_source,
     })

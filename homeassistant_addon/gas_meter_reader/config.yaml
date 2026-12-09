@@ -1,5 +1,5 @@
 name: Gas Meter Reader
-version: "1.1.0"
+version: "1.2.0"
 slug: gas_meter_reader
 description: >-
   Reads the 4 gas meter dials offline from the ESP32-CAM image every hour
@@ -23,6 +23,7 @@ options:
   mqtt_password: ""
   mqtt_topic: gasmeter_local/reading
   dark_fraction: 0.55
+  max_gas_per_hour: 1.5
 schema:
   image_url: url
   rotate_degrees: float
@@ -33,3 +34,4 @@ schema:
   mqtt_password: password
   mqtt_topic: str
   dark_fraction: float(0.3,0.9)
+  max_gas_per_hour: float(0.1,20)

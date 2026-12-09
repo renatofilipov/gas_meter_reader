@@ -16,6 +16,7 @@ hourly Energy statistics, and publishes the result to MQTT topic `gasmeter_local
 | `mqtt_username` / `mqtt_password` | `mqtt-gas` / empty | **fill in the password** |
 | `mqtt_topic` | `gasmeter_local/reading` | must match the Home Assistant automation |
 | `dark_fraction` | `0.55` | raise to 0.6 if pointers look broken up in debug.jpg |
+| `max_gas_per_hour` | `1.5` | most gas (CCF) your home can use in an hour. A reading that goes down, or rises faster than this since the last trusted reading, is re-checked and otherwise marked low |
 
 ## Files
 
@@ -27,6 +28,8 @@ folder `gas_meter_reader`):
 - `calibration.json`: saved dial positions (delete it to re-detect the dials
   after moving the camera)
 - `state.json`: last result
+- `history.json`: last trusted reading, used for the plausibility check (delete
+  it if you replace the meter)
 
 ## Logs
 
