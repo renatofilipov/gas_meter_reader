@@ -422,18 +422,21 @@ def _window(last, hours, rate, tol):
     return last - tol, last + rate * max(hours, 0.0) + tol
 
 
-def check_plausible(cfg, candidates, now, hist):
+def check_plausible(cfg, candidates, now, hist, good=True):
     """Pick the reading that fits both the dials and the last trusted reading.
 
     Returns (candidate, status, hist). status is one of:
-      "first"     - nothing remembered yet, best reading taken as is
+      "unconfirmed" - nothing remembered yet; this reading is kept and must be
+                    confirmed by the next one before it is trusted
+      "first"     - nothing remembered yet, confirmed by the previous reading
       "ok"        - best reading is plausible
       "corrected" - best reading was impossible, another pointer reading fits
       "reanchored"- several readings in a row agree with each other but not
                     with the remembered value: the remembered value was wrong
       "implausible" - nothing fits; reading must not be trusted
     hist is the updated history (the caller saves it only if the reading is
-    used)."""
+    used). `good` = the dials themselves look reliable; only such readings
+    can confirm a first value or re-anchor."""
     pl = cfg["plausibility"] if cfg.has_section("plausibility") else {}
     rate = float(pl.get("max_rate_per_hour", 1.5))
     tol = float(pl.get("tolerance", 0.3))
@@ -442,7 +445,16 @@ def check_plausible(cfg, candidates, now, hist):
     hist = dict(hist or {})
     last = hist.get("trusted")
     if not last:
-        return best, "first", hist
+        # never trust a single reading: wait for a second one that agrees
+        prev = [p for p in hist.get("pending", []) if now - p["time"] < 6 * 3600]
+        if good and prev:
+            a = prev[-1]
+            lo, hi = _window(a["reading"], (now - a["time"]) / 3600.0, rate, tol)
+            if lo <= best["reading"] <= hi:
+                hist["pending"] = []
+                return best, "first", hist
+        hist["pending"] = [{"reading": best["reading"], "time": now}] if good else prev
+        return best, "unconfirmed", hist
     hours = (now - last["time"]) / 3600.0
     lo, hi = _window(last["reading"], hours, rate, tol)
     for c in candidates:
@@ -454,6 +466,9 @@ def check_plausible(cfg, candidates, now, hist):
     # nothing fits the remembered value. Are recent rejected readings
     # consistent with each other? Then the remembered value was the mistake.
     pending = [p for p in hist.get("pending", []) if now - p["time"] < 6 * 3600]
+    if not good:   # an unclear photo says nothing about the remembered value
+        hist["pending"] = pending
+        return best, "implausible", hist
     pending.append({"reading": best["reading"], "time": now})
     pending = pending[-need:]
     hist["pending"] = pending
@@ -470,14 +485,21 @@ def check_plausible(cfg, candidates, now, hist):
 
 
 def confidence_from(residuals, spreads):
+    """high / medium / low for one reading.
+
+    Dials 1-3 only decide a whole digit, and each is cross-checked against the
+    dial to its right (cross_check_error, in digits). That check is what
+    matters for them, so their angle_spread (how much the 4 measurements of one
+    pointer disagree, in degrees) only has a loose sanity limit.
+    Dial 4 gives the decimal and has nothing to check it against, so its
+    angle_spread keeps the strict limit: about 1 degree on a clean photo,
+    above 3 the pointer was not seen cleanly (glare, blur)."""
     worst_res = max(residuals[:3])
-    worst_spread = max(spreads)
-    # angle_spread = how much the 4 measurements of one pointer disagree (degrees).
-    # On real photos a good reading agrees within ~1 degree; above 3 the pointer
-    # was not seen cleanly (glare, blur), so the reading is not trusted.
-    if worst_res <= 0.30 and worst_spread <= 2:
+    spread_123 = max(spreads[:3])
+    spread_4 = spreads[3]
+    if worst_res <= 0.30 and spread_123 <= 6 and spread_4 <= 2:
         return "high"
-    if worst_res <= 0.45 and worst_spread <= 3:
+    if worst_res <= 0.45 and spread_123 <= 10 and spread_4 <= 3:
         return "medium"
     return "low"
 
@@ -604,8 +626,10 @@ def read_meter(cfg, image_path=None, recalibrate=False, use_history=None):
     if use_history:
         hist_before = load_history(cfg)
         now = time.time()
-        chosen, plaus, hist = check_plausible(cfg, candidates, now, hist_before)
-        if plaus != "implausible" and confidence_from(chosen["residuals"], spreads) != "low":
+        good = confidence_from(candidates[0]["residuals"], spreads) != "low"
+        chosen, plaus, hist = check_plausible(cfg, candidates, now, hist_before, good)
+        if plaus not in ("implausible", "unconfirmed") and \
+                confidence_from(chosen["residuals"], spreads) != "low":
             prev = (hist_before.get("trusted") or {}).get("reading")
             if plaus in ("reanchored", "first") or prev is None:
                 value = chosen["reading"]
@@ -622,6 +646,10 @@ def read_meter(cfg, image_path=None, recalibrate=False, use_history=None):
     conf = confidence_from(residuals, spreads)
     if (any(flips) or plaus in ("corrected", "reanchored")) and conf == "high":
         conf = "medium"   # a correction was needed: trust it a little less
+    if plaus == "unconfirmed":
+        conf = "low"
+        result["error"] = ("first reading after a fresh start: waiting for the next "
+                           "reading to confirm it")
     if plaus == "implausible":
         conf = "low"
         last = hist_before["trusted"]
